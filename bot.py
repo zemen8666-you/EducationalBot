@@ -153,7 +153,11 @@ def question_keyboard(lang: str, q_index: int) -> InlineKeyboardMarkup:
 # 3. Command & Message Handlers
 # ---------------------------------------------------------
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
     user = update.effective_user
+    if not message or not user:
+        return
+
     lang = get_user_lang(user.id)
     set_user_lang(user.id, lang)
 
@@ -161,49 +165,57 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"ሰላም {user.first_name}! ወደ መንፈሳዊ ጥያቄና መልስ ቦት እንኳን ደህና መጡ።\n"
         "እባክዎ የመረጡትን ቋንቋ ይምረጡ / Maaloo afaan filadhu:"
     )
-    await update.message.reply_text(text, reply_markup=language_keyboard())
-    await update.message.reply_text("ዋና ማውጫ / Main Menu:", reply_markup=main_menu_keyboard(lang))
+    await message.reply_text(text, reply_markup=language_keyboard())
+    await message.reply_text("ዋና ማውጫ / Main Menu:", reply_markup=main_menu_keyboard(lang))
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    msg = update.message.text.strip()
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not message.text or not user:
+        return
+
+    user_id = user.id
+    msg = message.text.strip()
     lang = get_user_lang(user_id)
 
     if msg in ["🌐 ቋንቋ ቀይር", "🌐 Afaan Jijjiiri"]:
-        await update.message.reply_text("ቋንቋ ይምረጡ / Afaan filadhu:", reply_markup=language_keyboard())
+        await message.reply_text("ቋንቋ ይምረጡ / Afaan filadhu:", reply_markup=language_keyboard())
 
     elif msg in ["❓ ጥያቄ ጀምር", "❓ Gaaffii Jalqabi"]:
         q_item = QUESTIONS[lang][0]
-        await update.message.reply_text(q_item["q"], reply_markup=question_keyboard(lang, 0))
+        await message.reply_text(q_item["q"], reply_markup=question_keyboard(lang, 0))
 
     elif msg in ["📊 ነጥቤን እይ", "📊 Qabxii Koo"]:
         score = get_score(user_id)
         if lang == "om":
-            await update.message.reply_text(f"📊 Qabxiin keessan amma: {score}", reply_markup=main_menu_keyboard(lang))
+            await message.reply_text(f"📊 Qabxiin keessan amma: {score}", reply_markup=main_menu_keyboard(lang))
         else:
-            await update.message.reply_text(f"📊 የአሁኑ ነጥብዎ: {score}", reply_markup=main_menu_keyboard(lang))
+            await message.reply_text(f"📊 የአሁኑ ነጥብዎ: {score}", reply_markup=main_menu_keyboard(lang))
 
     elif msg in ["ℹ️ ስለ ቦቱ", "ℹ️ Waa'ee Bootii"]:
         if lang == "om":
-            await update.message.reply_text(
+            await message.reply_text(
                 "ℹ️ Bootiin kun gaaffiiwwanii fi deebiiwwan hafuuraa barnootaaf gargaarudha.",
                 reply_markup=main_menu_keyboard(lang),
             )
         else:
-            await update.message.reply_text(
+            await message.reply_text(
                 "ℹ️ ይህ ቦት ለመንፈሳዊ ትምህርትና እውቀት የሚረዳ የጥያቄና መልስ ቦት ነው።",
                 reply_markup=main_menu_keyboard(lang),
             )
     else:
         if lang == "om":
-            await update.message.reply_text("Maaloo menu gadii fayyadamaa.", reply_markup=main_menu_keyboard(lang))
+            await message.reply_text("Maaloo menu gadii fayyadamaa.", reply_markup=main_menu_keyboard(lang))
         else:
-            await update.message.reply_text("እባክዎ ከታች ያሉትን ቁልፎች ይጠቀሙ።", reply_markup=main_menu_keyboard(lang))
+            await message.reply_text("እባክዎ ከታች ያሉትን ቁልፎች ይጠቀሙ።", reply_markup=main_menu_keyboard(lang))
 
 
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
+    if not query or not query.data:
+        return
+
     await query.answer()
     user_id = query.from_user.id
     data = query.data
@@ -211,12 +223,14 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "lang_am":
         set_user_lang(user_id, "am")
         await query.edit_message_text("ቋንቋ ወደ አማርኛ ተቀይሯል። 🇪🇹")
-        await query.message.reply_text("ዋና ማውጫ:", reply_markup=main_menu_keyboard("am"))
+        if query.message:
+            await query.message.reply_text("ዋና ማውጫ:", reply_markup=main_menu_keyboard("am"))
 
     elif data == "lang_om":
         set_user_lang(user_id, "om")
         await query.edit_message_text("Afaan gara Afaan Oromootti jijjiirameera. 🌳")
-        await query.message.reply_text("Maaddii guddaa:", reply_markup=main_menu_keyboard("om"))
+        if query.message:
+            await query.message.reply_text("Maaddii guddaa:", reply_markup=main_menu_keyboard("om"))
 
     elif data.startswith("ans_"):
         _, lang, q_idx_str, chosen_str = data.split("_")
@@ -237,18 +251,19 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await query.edit_message_text(f"{q_data['q']}\n\n{feedback}")
 
-        next_idx = q_idx + 1
-        if next_idx < len(QUESTIONS[lang]):
-            next_q = QUESTIONS[lang][next_idx]
-            await query.message.reply_text(next_q["q"], reply_markup=question_keyboard(lang, next_idx))
-        else:
-            score = get_score(user_id)
-            done_msg = (
-                f"Gaaffiiwwan xumuramaniiru! Qabxii waliigalaa: {score}"
-                if lang == "om"
-                else f"ጥያቄዎቹ ተጠናቀዋል! አጠቃላይ ነጥብዎ: {score}"
-            )
-            await query.message.reply_text(done_msg, reply_markup=main_menu_keyboard(lang))
+        if query.message:
+            next_idx = q_idx + 1
+            if next_idx < len(QUESTIONS[lang]):
+                next_q = QUESTIONS[lang][next_idx]
+                await query.message.reply_text(next_q["q"], reply_markup=question_keyboard(lang, next_idx))
+            else:
+                score = get_score(user_id)
+                done_msg = (
+                    f"Gaaffiiwwan xumuramaniiru! Qabxii waliigalaa: {score}"
+                    if lang == "om"
+                    else f"ጥያቄዎቹ ተጠናቀዋል! አጠቃላይ ነጥብዎ: {score}"
+                )
+                await query.message.reply_text(done_msg, reply_markup=main_menu_keyboard(lang))
 
 
 # ---------------------------------------------------------
